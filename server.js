@@ -13,18 +13,22 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const port = Number(process.env.PORT || 3000);
 
+// Render proxy
 app.set("trust proxy", 1);
 
+// Environment
 const SUPABASE_URL = process.env.SUPABASE_URL?.replace(/\/$/, "");
 const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY;
 const GROQ_API_KEY = process.env.GROQ_API_KEY;
 const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
 
+// Groq AI
 const groq = new OpenAI({
-  apiKey: GROQ_API_KEY,
+  apiKey: GROQ_API_KEY || "missing-api-key",
   baseURL: "https://api.groq.com/openai/v1"
 });
 
+// Middleware
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "20kb" }));
 
@@ -35,6 +39,7 @@ app.use("/api/", rateLimit({
   legacyHeaders: false
 }));
 
+// Characters
 const characters = {
   mika: {
     name: "Mika",
@@ -56,7 +61,12 @@ const languages = {
   en: "English"
 };
 
+// Supabase request
 async function supabaseRequest(endpoint, token, options = {}) {
+  if (!SUPABASE_URL || !SUPABASE_KEY) {
+    throw new Error("Supabase sozlamalari topilmadi.");
+  }
+
   const response = await fetch(
     `${SUPABASE_URL}/rest/v1/${endpoint}`,
     {
@@ -80,7 +90,10 @@ async function supabaseRequest(endpoint, token, options = {}) {
   return body ? JSON.parse(body) : null;
 }
 
+// Verify user
 async function verifyUser(token) {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return null;
+
   const response = await fetch(
     `${SUPABASE_URL}/auth/v1/user`,
     {
@@ -92,14 +105,20 @@ async function verifyUser(token) {
   );
 
   if (!response.ok) return null;
+
   return response.json();
 }
 
+// Token
 function getToken(req) {
   const header = req.headers.authorization || "";
-  return header.startsWith("Bearer ") ? header.slice(7) : "";
+
+  return header.startsWith("Bearer ")
+    ? header.slice(7)
+    : "";
 }
 
+// Clean messages
 function cleanMessages(messages) {
   if (!Array.isArray(messages)) return [];
 
@@ -117,8 +136,14 @@ function cleanMessages(messages) {
     .slice(-30);
 }
 
+// Memory
 function memoryTextOf(memory) {
-  
+  if (typeof memory === "string") return memory;
+  if (typeof memory?.summary === "string") return memory.summary;
+  return "";
+}
+
+// Relationship system
 function getRelationship(points) {
   if (points >= 75) return 3;
   if (points >= 45) return 2;
@@ -126,6 +151,16 @@ function getRelationship(points) {
   return 0;
 }
 
+function relationshipName(level) {
+  return [
+    "Oddiy tanishuv",
+    "Do'stlik",
+    "Yaqin do'stlik",
+    "Romantik munosabat"
+  ][level] || "Oddiy tanishuv";
+}
+
+// Mood system
 function getMood(text) {
   const t = text.toLowerCase();
 
@@ -141,20 +176,7 @@ function getMood(text) {
   return "calm";
 }
 
-function relationshipName(level) {
-  return [
-    "Oddiy tanishuv",
-    "Do'stlik",
-    "Yaqin do'stlik",
-    "Romantik munosabat"
-  ][level] || "Oddiy tanishuv";
-}
-
-  if (typeof memory === "string") return memory;
-  if (typeof memory?.summary === "string") return memory.summary;
-  return "";
-}
-
+// Generate long-term memory
 async function generateMemory(previousMemory, messages) {
   const result = await groq.chat.completions.create({
     model: GROQ_MODEL,
@@ -164,15 +186,13 @@ async function generateMemory(previousMemory, messages) {
         content: [
           "You maintain long-term memory for a fictional AI companion.",
           "Extract useful facts explicitly shared by the user.",
-          "Remember their preferred name, location at broad city level,",
-          "preferences, ongoing projects and important conversation context.",
+          "Remember preferred name, broad city location, preferences and projects.",
           "Do not invent facts or treat assistant claims as user facts.",
           "Do not save passwords, API keys, financial account details,",
-          "precise home addresses, or sensitive personal information.",
+          "precise home addresses or sensitive personal information.",
           "Preserve useful previous memories unless corrected by the user.",
-          "Write the memory in a concise factual format.",
-          "Return ONLY the updated memory text, maximum 150 words.",
-          "If there is no useful new information, retain previous memory."
+          "Return ONLY concise updated memory text, maximum 150 words.",
+          "If nothing useful is new, retain previous memory."
         ].join(" ")
       },
       {
@@ -186,9 +206,11 @@ async function generateMemory(previousMemory, messages) {
     max_completion_tokens: 220
   });
 
-  return result.choices?.[0]?.message?.content?.trim() || previousMemory;
+  return result.choices?.[0]?.message?.content?.trim()
+    || previousMemory;
 }
 
+// Health check
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
@@ -198,32 +220,46 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-// Chatlarni yuklash
+// Load chats
 app.get("/api/chats", async (req, res) => {
   try {
     if (!SUPABASE_URL || !SUPABASE_KEY) {
-      return res.status(503).json({ error: "Supabase sozlanmagan." });
+      return res.status(503).json({
+        error: "Supabase sozlanmagan."
+      });
     }
 
     const token = getToken(req);
+
     if (!token) {
-      return res.status(401).json({ error: "Login talab qilinadi." });
+      return res.status(401).json({
+        error: "Login talab qilinadi."
+      });
     }
 
     const user = await verifyUser(token);
+
     if (!user?.id) {
-      return res.status(401).json({ error: "Sessiya yaroqsiz." });
+      return res.status(401).json({
+        error: "Sessiya yaroqsiz."
+      });
     }
 
     const rows = await supabaseRequest(
-      `chats?user_id=eq.${user.id}&select=character,messages,memory,updated_at`,
+      `chats?user_id=eq.${user.id}&select=character,messages,memory,updated_at,relationship_level,relationship_points,mood,last_interaction`,
       token
     );
 
-    res.json({ chats: rows || [] });
+    return res.json({
+      chats: rows || []
+    });
+
   } catch (error) {
     console.error("load_chats_error:", error);
-    res.status(500).json({ error: "Chatlarni yuklashda xatolik." });
+
+    return res.status(500).json({
+      error: "Chatlarni yuklashda xatolik."
+    });
   }
 });
 
@@ -237,6 +273,7 @@ app.post("/api/chat", async (req, res) => {
     }
 
     const token = getToken(req);
+
     if (!token) {
       return res.status(401).json({
         error: "Avval hisobingizga kiring."
@@ -244,6 +281,7 @@ app.post("/api/chat", async (req, res) => {
     }
 
     const user = await verifyUser(token);
+
     if (!user?.id) {
       return res.status(401).json({
         error: "Sessiya yaroqsiz. Qayta kiring."
@@ -257,37 +295,56 @@ app.post("/api/chat", async (req, res) => {
     } = req.body || {};
 
     if (!characters[character]) {
-      return res.status(400).json({ error: "Noma'lum personaj." });
+      return res.status(400).json({
+        error: "Noma'lum personaj."
+      });
     }
 
     if (!languages[language]) {
-      return res.status(400).json({ error: "Til noto'g'ri." });
+      return res.status(400).json({
+        error: "Til noto'g'ri."
+      });
     }
 
-    const clean = cleanMessages(messages);
-
-    if (!clean.length || clean.length > 12) {
+    if (!Array.isArray(messages) ||
+        messages.length < 1 ||
+        messages.length > 12) {
       return res.status(400).json({
         error: "Xabarlar soni noto'g'ri."
       });
     }
 
-    // Eski xotirani olish
-    
-const rows = await supabaseRequest(
-  `chats?user_id=eq.${user.id}&character=eq.${character}&select=memory,messages,relationship_level,relationship_points,mood`,
-  token
-);
+    const clean = cleanMessages(messages);
 
-const oldRow = rows?.[0] || {};
-const oldMemory = oldRow.memory || {};
-const previousMemory = memoryTextOf(oldMemory);
+    if (!clean.length) {
+      return res.status(400).json({
+        error: "Xabarlar bo'sh."
+      });
+    }
 
-let relationshipPoints = oldRow.relationship_points || 0;
-let relationshipLevel = oldRow.relationship_level || 0;
-let mood = oldRow.mood || "happy";
+    if (clean[clean.length - 1].role !== "user") {
+      return res.status(400).json({
+        error: "Oxirgi xabar foydalanuvchidan bo'lishi kerak."
+      });
+    }
 
-    // AI javobini yaratish
+    const c = characters[character];
+
+    // Load previous data
+    const rows = await supabaseRequest(
+      `chats?user_id=eq.${user.id}&character=eq.${character}&select=memory,messages,relationship_level,relationship_points,mood`,
+      token
+    );
+
+    const oldRow = rows?.[0] || {};
+    const oldMemory = oldRow.memory || {};
+    const previousMemory = memoryTextOf(oldMemory);
+
+    let relationshipPoints = Number(oldRow.relationship_points) || 0;
+    let relationshipLevel = Number(oldRow.relationship_level) || 0;
+    let mood = oldRow.mood || "happy";
+
+    // Generate AI reply
     const response = await groq.chat.completions.create({
       model: GROQ_MODEL,
       messages: [
@@ -302,14 +359,14 @@ let mood = oldRow.mood || "happy";
             "Keep romantic roleplay non-explicit.",
             "Never pressure users for money, passwords or intimate images.",
             "Do not give professional medical, legal or financial advice.",
-            "IMPORTANT: Use saved memory when relevant.",
-            "If asked who created this fictional companion, use the saved creator information if present.",
+            "Use saved memory when relevant.",
+            "If asked who created you, use saved creator information if present.",
             "Never invent missing personal facts.",
             "Saved memory:",
             previousMemory || "No saved memory yet."
           ].join("\n")
         },
-        ...clean
+        ...clean.slice(-12)
       ],
       max_completion_tokens: 350
     });
@@ -322,23 +379,31 @@ let mood = oldRow.mood || "happy";
       });
     }
 
-    
-const latestUserMessage = clean.filter(
-  m => m.role === "user"
-).at(-1);
+    // Update conversation
+    const updatedMessages = [
+      ...clean,
+      {
+        role: "assistant",
+        content: reply
+      }
+    ].slice(-30);
 
-if (latestUserMessage) {
-  relationshipPoints = Math.min(
-    100,
-    relationshipPoints + 1
-  );
+    // Update relationship
+    const latestUserMessage = clean
+      .filter(m => m.role === "user")
+      .at(-1);
 
-  relationshipLevel = getRelationship(relationshipPoints);
-  mood = getMood(latestUserMessage.content);
-}
+    if (latestUserMessage) {
+      relationshipPoints = Math.min(
+        100,
+        relationshipPoints + 1
+      );
 
+      relationshipLevel = getRelationship(relationshipPoints);
+      mood = getMood(latestUserMessage.content);
+    }
 
-    // Har bir yangi suhbatda xotirani yangilash
+    // Update memory
     let newMemory = oldMemory;
 
     try {
@@ -354,20 +419,25 @@ if (latestUserMessage) {
         };
       }
     } catch (memoryError) {
-      console.error("memory_error:", memoryError?.message || memoryError);
+      console.error(
+        "memory_error:",
+        memoryError?.message || memoryError
+      );
     }
 
-    // Supabase ga saqlash
+    // Save to Supabase
+    const now = new Date().toISOString();
+
     const payload = {
       user_id: user.id,
       character,
       messages: updatedMessages,
       memory: newMemory,
-      updated_at: new Date().toISOString()
+      updated_at: now,
       relationship_level: relationshipLevel,
-relationship_points: relationshipPoints,
-mood,
-last_interaction: new Date().toISOString(),
+      relationship_points: relationshipPoints,
+      mood,
+      last_interaction: now
     };
 
     await supabaseRequest(
@@ -382,33 +452,44 @@ last_interaction: new Date().toISOString(),
       }
     );
 
-    res.json({
+    // Response
+    return res.json({
       reply,
       saved: true,
-      memorySaved: Boolean(memoryTextOf(newMemory))
+      memorySaved: Boolean(memoryTextOf(newMemory)),
       relationship: {
-  level: relationshipLevel,
-  name: relationshipName(relationshipLevel),
-  points: relationshipPoints,
-  mood
-    }
+        level: relationshipLevel,
+        name: relationshipName(relationshipLevel),
+        points: relationshipPoints,
+        mood
+      }
     });
 
   } catch (error) {
-    console.error("chat_error:", error?.message || error);
+    console.error(
+      "chat_error:",
+      error?.message || error
+    );
 
-    res.status(502).json({
+    return res.status(502).json({
       error: "AI yoki xotira xizmatida xatolik. Qayta urinib ko'ring."
     });
   }
 });
 
+// Static files
 app.use(express.static(path.join(__dirname, "public")));
 
+// Main page
 app.get(/.*/, (_req, res) => {
-  res.sendFile(path.join(__dirname, "public", "index.html"));
+  res.sendFile(
+    path.join(__dirname, "public", "index.html")
+  );
 });
 
+// Start server
 app.listen(port, () => {
-  console.log("AI Girlfriend server running on port " + port);
+  console.log(
+    "AI Girlfriend server running on port " + port
+  );
 });
