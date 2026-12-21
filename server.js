@@ -10,6 +10,7 @@ dotenv.config();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
+app.set("trust proxy", 1);
 const port = Number(process.env.PORT || 3000);
 
 const SUPABASE_URL = process.env.SUPABASE_URL?.replace(/\/$/, "");
