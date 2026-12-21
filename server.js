@@ -88,6 +88,7 @@ async function verifyUser(token) {
   return response.json();
 }
 
+// Server holatini tekshirish
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
@@ -97,21 +98,31 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-app.post("/api/chat", 
+// Bulutdagi chatlarni yuklash
 app.get("/api/chats", async (req, res) => {
   try {
+    if (!SUPABASE_URL || !SUPABASE_KEY) {
+      return res.status(503).json({
+        error: "Supabase sozlamalari topilmadi."
+      });
+    }
+
     const token = req.headers.authorization?.startsWith("Bearer ")
       ? req.headers.authorization.slice(7)
       : "";
 
     if (!token) {
-      return res.status(401).json({ error: "Login talab qilinadi." });
+      return res.status(401).json({
+        error: "Login talab qilinadi."
+      });
     }
 
     const user = await verifyUser(token);
 
     if (!user?.id) {
-      return res.status(401).json({ error: "Sessiya yaroqsiz." });
+      return res.status(401).json({
+        error: "Sessiya yaroqsiz."
+      });
     }
 
     const rows = await supabaseRequest(
@@ -123,14 +134,21 @@ app.get("/api/chats", async (req, res) => {
 
   } catch (error) {
     console.error("load_chats_error:", error.message);
-    res.status(500).json({ error: "Chatlarni yuklashda xatolik." });
+
+    res.status(500).json({
+      error: "Chatlarni yuklashda xatolik."
+    });
   }
 });
 
+// AI bilan suhbat
 app.post("/api/chat", async (req, res) => {
   try {
-    if (!SUPABASE_URL || !SUPABASE_KEY ||
-        !process.env.GROQ_API_KEY) {
+    if (
+      !SUPABASE_URL ||
+      !SUPABASE_KEY ||
+      !process.env.GROQ_API_KEY
+    ) {
       return res.status(503).json({
         error: "Server sozlamalari to'liq emas."
       });
@@ -172,31 +190,44 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    if (!Array.isArray(messages) ||
-        messages.length < 1 ||
-        messages.length > 12) {
+    if (
+      !Array.isArray(messages) ||
+      messages.length < 1 ||
+      messages.length > 12
+    ) {
       return res.status(400).json({
         error: "Xabarlar soni noto'g'ri."
       });
     }
 
-    const cleanMessages = messages.map(m => {
-      if (!m ||
-          !["user", "assistant"].includes(m.role) ||
-          typeof m.content !== "string") {
-        throw new Error("Xabar formati noto'g'ri.");
+    const cleanMessages = [];
+
+    for (const m of messages) {
+      if (
+        !m ||
+        !["user", "assistant"].includes(m.role) ||
+        typeof m.content !== "string"
+      ) {
+        return res.status(400).json({
+          error: "Xabar formati noto'g'ri."
+        });
       }
 
       const content = m.content.trim().slice(0, 2000);
 
-      if (!content) throw new Error("Bo'sh xabar.");
+      if (!content) {
+        return res.status(400).json({
+          error: "Bo'sh xabar."
+        });
+      }
 
-      return {
+      cleanMessages.push({
         role: m.role,
         content
-      };
-    });
+      });
+    }
 
+    // Oldingi xotirani olish
     const filter =
       `user_id=eq.${user.id}&character=eq.${character}&select=memory`;
 
@@ -206,12 +237,15 @@ app.post("/api/chat", async (req, res) => {
     );
 
     const oldMemory = rows?.[0]?.memory || {};
-    const memoryText = typeof oldMemory.summary === "string"
-      ? oldMemory.summary
-      : "";
+
+    const memoryText =
+      typeof oldMemory.summary === "string"
+        ? oldMemory.summary
+        : "";
 
     const c = characters[character];
 
+    // Groq AI javobi
     const response = await groq.chat.completions.create({
       model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
       messages: [
@@ -249,41 +283,52 @@ app.post("/api/chat", async (req, res) => {
       { role: "assistant", content: reply }
     ].slice(-30);
 
-    // Har 6 ta xabarda xotirani yangilash
+    // Har 6 ta foydalanuvchi xabarida xotirani yangilash
     let newMemory = oldMemory;
 
-    if (updatedMessages.filter(m => m.role === "user").length % 6 === 0) {
-      const memoryResponse = await groq.chat.completions.create({
-        model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
-        messages: [
-          {
-            role: "system",
-            content:
-              "Create a short factual memory for future conversations. " +
-              "Remember only useful, non-sensitive preferences and facts " +
-              "explicitly shared by the user. Do not invent facts. " +
-              "Return only the memory text, maximum 120 words. " +
-              "If there is nothing useful, return the previous memory."
-          },
-          {
-            role: "user",
-            content: JSON.stringify({
-              previousMemory: memoryText,
-              conversation: updatedMessages
-            })
-          }
-        ],
-        max_completion_tokens: 180
-      });
+    const userMessageCount = updatedMessages.filter(
+      m => m.role === "user"
+    ).length;
 
-      const summary =
-        memoryResponse.choices?.[0]?.message?.content?.trim();
+    if (userMessageCount > 0 && userMessageCount % 6 === 0) {
+      try {
+        const memoryResponse = await groq.chat.completions.create({
+          model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
+          messages: [
+            {
+              role: "system",
+              content:
+                "Create a short factual memory for future conversations. " +
+                "Remember only useful, non-sensitive preferences and facts " +
+                "explicitly shared by the user. Do not invent facts. " +
+                "Return only the memory text, maximum 120 words. " +
+                "If there is nothing useful, return the previous memory."
+            },
+            {
+              role: "user",
+              content: JSON.stringify({
+                previousMemory: memoryText,
+                conversation: updatedMessages
+              })
+            }
+          ],
+          max_completion_tokens: 180
+        });
 
-      if (summary) {
-        newMemory = { summary: summary.slice(0, 1500) };
+        const summary =
+          memoryResponse.choices?.[0]?.message?.content?.trim();
+
+        if (summary) {
+          newMemory = {
+            summary: summary.slice(0, 1500)
+          };
+        }
+      } catch (memoryError) {
+        console.error("memory_error:", memoryError.message);
       }
     }
 
+    // Chatni Supabase ga saqlash
     const payload = {
       user_id: user.id,
       character,
@@ -318,9 +363,11 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
+// Sayt fayllari
 app.use(express.static(path.join(__dirname, "public")));
 
-app.get("/{*splat}", (_req, res) => {
+// Bosh sahifa
+app.get(/.*/, (_req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
