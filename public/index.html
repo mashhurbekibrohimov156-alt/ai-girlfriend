@@ -105,19 +105,72 @@ async function authAction(kind){
   else $('authStatus').textContent='Kirish muvaffaqiyatli.';
  }catch(e){$('authStatus').textContent='Xatolik: '+e.message}
 }
+
 async function send(){
- const input=$('messageInput'),v=input.value.trim();if(!v||$('send').disabled)return;
- chatHistory[active].push({role:'user',content:v});chatHistory[active]=chatHistory[active].slice(-MAX_MESSAGES);saveLocal();addMsg(v,true);input.value='';
- const wait=document.createElement('div');wait.className='msg';wait.textContent='…';wait.id='typing';$('messages').appendChild(wait);$('messages').scrollTop=$('messages').scrollHeight;$('send').disabled=true;input.disabled=true;
+ const input=$('messageInput'),v=input.value.trim();
+ if(!v||$('send').disabled)return;
+
+ chatHistory[active].push({role:'user',content:v});
+ chatHistory[active]=chatHistory[active].slice(-MAX_MESSAGES);
+ saveLocal();
+ addMsg(v,true);
+ input.value='';
+
+ const wait=document.createElement('div');
+ wait.className='msg';
+ wait.textContent='…';
+ wait.id='typing';
+ $('messages').appendChild(wait);
+ $('messages').scrollTop=$('messages').scrollHeight;
+ $('send').disabled=true;
+ input.disabled=true;
+
  try{
-  const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({character:active,language:$('lang').value,messages:chatHistory[active].slice(-12)})});
-  const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||`Server error ${response.status}`);
+  const {data:{session},error:sessionError}=await supabase.auth.getSession();
+
+  if(sessionError)throw sessionError;
+  if(!session)throw new Error('Avval hisobingizga kiring.');
+
+  const response=await fetch('/api/chat',{
+   method:'POST',
+   headers:{
+    'Content-Type':'application/json',
+    'Authorization':`Bearer ${session.access_token}`
+   },
+   body:JSON.stringify({
+    character:active,
+    language:$('lang').value,
+    messages:chatHistory[active].slice(-12)
+   })
+  });
+
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||`Server error ${response.status}`);
   if(typeof data.reply!=='string'||!data.reply.trim())throw new Error('AI javobi bo‘sh qaytdi.');
-  $('typing')?.remove();chatHistory[active].push({role:'assistant',content:data.reply.trim()});chatHistory[active]=chatHistory[active].slice(-MAX_MESSAGES);saveLocal();addMsg(data.reply.trim(),false);
-  if(currentUser){try{await cloudSaveOne(active)}catch(e){$('chatNotice').textContent='Bulutga saqlashda xato: '+e.message+' (qurilmada saqlandi)'}}
- }catch(e){$('typing')?.remove();addMsg('AI bilan bog‘lanib bo‘lmadi: '+e.message,false)}
- finally{$('send').disabled=false;input.disabled=false;input.focus()}
+
+  $('typing')?.remove();
+  chatHistory[active].push({role:'assistant',content:data.reply.trim()});
+  chatHistory[active]=chatHistory[active].slice(-MAX_MESSAGES);
+  saveLocal();
+  addMsg(data.reply.trim(),false);
+
+  if(currentUser){
+   try{
+    await cloudSaveOne(active);
+   }catch(e){
+    $('chatNotice').textContent='Bulutga saqlashda xato: '+e.message+' (qurilmada saqlandi)';
+   }
+  }
+ }catch(e){
+  $('typing')?.remove();
+  addMsg('AI bilan bog‘lanib bo‘lmadi: '+e.message,false);
+ }finally{
+  $('send').disabled=false;
+  input.disabled=false;
+  input.focus();
+ }
 }
+
 async function clearChat(){if(!confirm('Ushbu personaj bilan suhbat tarixini o‘chirasizmi?'))return;chatHistory[active]=[];saveLocal();renderChat();if(currentUser){try{await cloudSaveOne(active)}catch(e){$('chatNotice').textContent='Bulutdagi tarixni yangilashda xato: '+e.message}}}
 async function updateSession(session){
  currentUser=session?.user||null;
