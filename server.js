@@ -97,7 +97,36 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-app.post("/api/chat", async (req, res) => {
+app.post("/api/chat", 
+app.get("/api/chats", async (req, res) => {
+  try {
+    const token = req.headers.authorization?.startsWith("Bearer ")
+      ? req.headers.authorization.slice(7)
+      : "";
+
+    if (!token) {
+      return res.status(401).json({ error: "Login talab qilinadi." });
+    }
+
+    const user = await verifyUser(token);
+
+    if (!user?.id) {
+      return res.status(401).json({ error: "Sessiya yaroqsiz." });
+    }
+
+    const rows = await supabaseRequest(
+      `chats?user_id=eq.${user.id}&select=character,messages,memory,updated_at`,
+      token
+    );
+
+    res.json({ chats: rows || [] });
+
+  } catch (error) {
+    console.error("load_chats_error:", error.message);
+    res.status(500).json({ error: "Chatlarni yuklashda xatolik." });
+  }
+});
+ async (req, res) => {
   try {
     if (!SUPABASE_URL || !SUPABASE_KEY ||
         !process.env.GROQ_API_KEY) {
