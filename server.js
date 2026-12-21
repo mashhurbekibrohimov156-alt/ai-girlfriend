@@ -454,16 +454,17 @@ app.post("/api/chat", async (req, res) => {
 
     // Response
     return res.json({
-      reply,
-      saved: true,
-      memorySaved: Boolean(memoryTextOf(newMemory)),
-      relationship: {
-        level: relationshipLevel,
-        name: relationshipName(relationshipLevel),
-        points: relationshipPoints,
-        mood
-      }
-    });
+  reply,
+  saved: true,
+  memorySaved: Boolean(memoryTextOf(newMemory)),
+  memory: newMemory,
+  relationship: {
+    level: relationshipLevel,
+    name: relationshipName(relationshipLevel),
+    points: relationshipPoints,
+    mood
+  }
+});
 
   } catch (error) {
     console.error(
