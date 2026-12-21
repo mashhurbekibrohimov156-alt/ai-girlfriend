@@ -181,11 +181,11 @@ async function send(){
   addMsg(data.reply.trim(),false);
 
   if(currentUser){
-   try{
+  try{
     await cloudSaveOne(active);
-   }catch(e){
+  }catch(e){
     $('chatNotice').textContent='Bulutga saqlashda xato: '+e.message+' (qurilmada saqlandi)';
-   }
+  }
   }
  }catch(e){
   $('typing')?.remove();
