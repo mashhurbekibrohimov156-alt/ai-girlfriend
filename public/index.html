@@ -467,6 +467,21 @@ async function send() {
 
     saveLocal();
     addMsg(dataResult.reply.trim(), false);
+    // AI xotirasi va munosabatlar
+if (dataResult.relationship) {
+  const r = dataResult.relationship;
+
+  $('online').textContent =
+    '● ' + r.name + ' · ' + r.points + '/100';
+
+  $('chatNotice').textContent =
+    'Kayfiyati: ' + r.mood +
+    ' | Munosabat: ' + r.name;
+}
+
+if (dataResult.memorySaved) {
+  console.log('AI xotirasi saqlandi:', dataResult.memory);
+}
     
 if (dataResult.relationship) {
   const r = dataResult.relationship;
