@@ -223,7 +223,21 @@ $('signOut').onclick=async()=>{const {error}=await sb.auth.signOut();if(error)$(
 $('syncNow').onclick=async()=>{await cloudLoad()};
 $('back').onclick=()=>showView('home');$('clearChat').onclick=clearChat;$('send').onclick=send;$('messageInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
 document.querySelectorAll('.char').forEach(el=>el.addEventListener('click',()=>openChat(el.dataset.id)));
-$('goHome').onclick=()=>showView('home');$('goChars').onclick=()=>showView('home');$('goProfile').onclick=()=>{showView(currentUser?'profile':'auth')};
+$('goHome').addEventListener('click', () => {
+  showView('home');
+});
+
+$('goChars').addEventListener('click', () => {
+  showView('home');
+});
+
+$('goProfile').addEventListener('click', () => {
+  if (currentUser) {
+    showView('profile');
+  } else {
+    showView('auth');
+  }
+});
 $('lang').onchange=()=>{document.documentElement.lang=$('lang').value};
 sb.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>updateSession(session),0)});
 (async()=>{const {data,error}=await sb.auth.getSession();if(error)console.error(error);await updateSession(data?.session||null)})();
