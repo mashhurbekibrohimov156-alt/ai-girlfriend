@@ -193,9 +193,7 @@ function openChat(id) {
 
 // BULUTDAN SUHBATLARNI YUKLASH
 async function cloudLoad() {
-  if (!currentUser || syncBusy) return;
-
-  syncBusy = true;
+  if (!currentUser) return;
 
   try {
     const { data, error } = await sb.auth.getSession();
@@ -203,13 +201,9 @@ async function cloudLoad() {
     if (error) throw error;
 
     const token = data.session?.access_token;
-
-    if (!token) {
-      throw new Error('Sessiya topilmadi.');
-    }
+    if (!token) return;
 
     const response = await fetch('/api/chats', {
-      method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`
       }
@@ -218,34 +212,38 @@ async function cloudLoad() {
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(
-        result.error || 'Chatlarni yuklashda xatolik.'
-      );
+      throw new Error(result.error || 'Yuklashda xatolik');
     }
 
     const chats = Array.isArray(result.chats)
       ? result.chats
       : [];
 
-    
-chats.forEach(chat => {
-  if (
-    chars[chat.character] &&
-    Array.isArray(chat.messages)
-  ) {
-    chatHistory[chat.character] =
-      validMessages(chat.messages);
-  }
-
-  if (chat.character === active) {
-    renderRelationship(chat);
-  }
-});
+    chats.forEach(chat => {
+      if (
+        chars[chat.character] &&
+        Array.isArray(chat.messages)
+      ) {
+        chatHistory[chat.character] = validMessages(chat.messages);
+      }
+    });
 
     saveLocal();
 
     if ($('chat').style.display === 'block') {
       renderChat();
+    }
+
+    $('profileStatus').textContent =
+      'Suhbatlar muvaffaqiyatli sinxronlandi.';
+
+  } catch (e) {
+    console.error('Cloud load error:', e);
+
+    $('profileStatus').textContent =
+      'Sinxronlash xatosi: ' + e.message;
+  }
+}
       
 function renderRelationship(data = {}) {
   const points = Math.max(
