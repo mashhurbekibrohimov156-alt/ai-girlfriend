@@ -126,7 +126,8 @@ app.get("/api/chats", async (req, res) => {
     res.status(500).json({ error: "Chatlarni yuklashda xatolik." });
   }
 });
- async (req, res) => {
+
+app.post("/api/chat", async (req, res) => {
   try {
     if (!SUPABASE_URL || !SUPABASE_KEY ||
         !process.env.GROQ_API_KEY) {
