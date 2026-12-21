@@ -118,6 +118,38 @@ function cleanMessages(messages) {
 }
 
 function memoryTextOf(memory) {
+  
+function getRelationship(points) {
+  if (points >= 75) return 3;
+  if (points >= 45) return 2;
+  if (points >= 15) return 1;
+  return 0;
+}
+
+function getMood(text) {
+  const t = text.toLowerCase();
+
+  if (/xafa|yomon|yig'la|груст|плохо|sad|angry|upset/.test(t))
+    return "sad";
+
+  if (/xursand|quvon|zo'r|счаст|рад|happy|great|love/.test(t))
+    return "happy";
+
+  if (/hayron|voy|rostmi|удив|wow|really/.test(t))
+    return "surprised";
+
+  return "calm";
+}
+
+function relationshipName(level) {
+  return [
+    "Oddiy tanishuv",
+    "Do'stlik",
+    "Yaqin do'stlik",
+    "Romantik munosabat"
+  ][level] || "Oddiy tanishuv";
+}
+
   if (typeof memory === "string") return memory;
   if (typeof memory?.summary === "string") return memory.summary;
   return "";
@@ -241,16 +273,19 @@ app.post("/api/chat", async (req, res) => {
     }
 
     // Eski xotirani olish
-    const rows = await supabaseRequest(
-      `chats?user_id=eq.${user.id}&character=eq.${character}&select=memory,messages`,
-      token
-    );
+    
+const rows = await supabaseRequest(
+  `chats?user_id=eq.${user.id}&character=eq.${character}&select=memory,messages,relationship_level,relationship_points,mood`,
+  token
+);
 
-    const oldRow = rows?.[0] || {};
-    const oldMemory = oldRow.memory || {};
-    const previousMemory = memoryTextOf(oldMemory);
+const oldRow = rows?.[0] || {};
+const oldMemory = oldRow.memory || {};
+const previousMemory = memoryTextOf(oldMemory);
 
-    const c = characters[character];
+let relationshipPoints = oldRow.relationship_points || 0;
+let relationshipLevel = oldRow.relationship_level || 0;
+let mood = oldRow.mood || "happy";
 
     // AI javobini yaratish
     const response = await groq.chat.completions.create({
@@ -287,11 +322,21 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    const updatedMessages = [
-      ...(oldRow.messages || []),
-      ...clean.slice(-2),
-      { role: "assistant", content: reply }
-    ].slice(-30);
+    
+const latestUserMessage = clean.filter(
+  m => m.role === "user"
+).at(-1);
+
+if (latestUserMessage) {
+  relationshipPoints = Math.min(
+    100,
+    relationshipPoints + 1
+  );
+
+  relationshipLevel = getRelationship(relationshipPoints);
+  mood = getMood(latestUserMessage.content);
+}
+
 
     // Har bir yangi suhbatda xotirani yangilash
     let newMemory = oldMemory;
@@ -319,6 +364,10 @@ app.post("/api/chat", async (req, res) => {
       messages: updatedMessages,
       memory: newMemory,
       updated_at: new Date().toISOString()
+      relationship_level: relationshipLevel,
+relationship_points: relationshipPoints,
+mood,
+last_interaction: new Date().toISOString(),
     };
 
     await supabaseRequest(
@@ -337,6 +386,12 @@ app.post("/api/chat", async (req, res) => {
       reply,
       saved: true,
       memorySaved: Boolean(memoryTextOf(newMemory))
+      relationship: {
+  level: relationshipLevel,
+  name: relationshipName(relationshipLevel),
+  points: relationshipPoints,
+  mood
+    }
     });
 
   } catch (error) {
