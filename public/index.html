@@ -44,6 +44,34 @@
 
 <section class="chatview" id="chat">
 <div class="chathead"><button class="back" id="back">←</button><div class="avatar" id="chatAvatar">🌸</div><div class="chat-title"><strong id="chatName">Mika</strong><span class="online" id="online">● Online</span></div><button class="clear" id="clearChat">Tozalash</button></div>
+  
+<div class="panel" id="relationshipPanel">
+  <div style="display:flex;justify-content:space-between;gap:10px">
+    <div>
+      <small style="color:#c5a4e9">MUNOSABAT DARAJASI</small>
+      <h3 id="relationshipName">Oddiy tanishuv</h3>
+    </div>
+    <div style="font-size:28px" id="moodEmoji">😊</div>
+  </div>
+
+  <div style="height:9px;background:#30243f;border-radius:20px;overflow:hidden">
+    <div id="relationshipBar"
+      style="height:100%;width:0%;background:linear-gradient(90deg,#874bdf,#ff5db1);border-radius:20px">
+    </div>
+  </div>
+
+  <p style="font-size:12px;color:#cdb8e5">
+    <span id="relationshipPoints">0</span> / 100 XP
+  </p>
+
+  <div style="border-top:1px solid #30243f;padding-top:12px">
+    <small style="color:#c5a4e9">UZОQ MUDDATLI XOTIRA</small>
+    <p id="memoryText" style="font-size:13px;color:#eee0ff">
+      Hozircha xotira mavjud emas.
+    </p>
+  </div>
+</div>
+
 <div class="messages" id="messages" aria-live="polite"></div><div class="composer"><input class="field" id="messageInput" placeholder="Xabar yozing..." autocomplete="off" maxlength="2000"><button class="send" id="send">➤</button></div><p class="notice" id="chatNotice">Suhbat qurilmada saqlanadi; akkauntga kirsangiz bulutga ham yoziladi.</p>
 </section>
 </main>
@@ -199,20 +227,66 @@ async function cloudLoad() {
       ? result.chats
       : [];
 
-    chats.forEach(chat => {
-      if (
-        chars[chat.character] &&
-        Array.isArray(chat.messages)
-      ) {
-        chatHistory[chat.character] =
-          validMessages(chat.messages);
-      }
-    });
+    
+chats.forEach(chat => {
+  if (
+    chars[chat.character] &&
+    Array.isArray(chat.messages)
+  ) {
+    chatHistory[chat.character] =
+      validMessages(chat.messages);
+  }
+
+  if (chat.character === active) {
+    renderRelationship(chat);
+  }
+});
 
     saveLocal();
 
     if ($('chat').style.display === 'block') {
       renderChat();
+      
+function renderRelationship(data = {}) {
+  const points = Math.max(
+    0,
+    Math.min(100, Number(data.relationship_points) || 0)
+  );
+
+  const levels = [
+    'Oddiy tanishuv',
+    'Do‘stlik',
+    'Yaqin do‘stlik',
+    'Romantik munosabat'
+  ];
+
+  const moods = {
+    happy: '😊',
+    sad: '😢',
+    calm: '😌',
+    surprised: '😲'
+  };
+
+  const level = Math.max(
+    0,
+    Math.min(3, Number(data.relationship_level) || 0)
+  );
+
+  $('relationshipName').textContent = levels[level];
+  $('relationshipPoints').textContent = points;
+  $('relationshipBar').style.width = points + '%';
+  $('moodEmoji').textContent = moods[data.mood] || '😊';
+
+  let memory = data.memory;
+
+  if (typeof memory === 'string') {
+    $('memoryText').textContent = memory || 'Xotira hali shakllanmagan.';
+  } else {
+    $('memoryText').textContent =
+      memory?.summary || 'Xotira hali shakllanmagan.';
+  }
+}
+
     }
 
     $('profileStatus').textContent =
