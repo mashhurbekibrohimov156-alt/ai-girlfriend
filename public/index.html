@@ -66,42 +66,57 @@ function showView(name){['home','auth','profile','chat'].forEach(id=>$(id).style
 function addMsg(txt,me){const d=document.createElement('div');d.className='msg'+(me?' me':'');d.textContent=txt;$('messages').appendChild(d);$('messages').scrollTop=$('messages').scrollHeight}
 function renderChat(){ $('messages').innerHTML='';const list=chatHistory[active]||[];if(list.length)list.forEach(m=>addMsg(m.content,m.role==='user'));else addMsg(`Salom! Men ${chars[active].name}. Bugun kayfiyatingiz qanday?`,false)}
 function openChat(id){if(!chars[id])return;active=id;$('chatName').textContent=chars[id].name;$('chatAvatar').textContent=chars[id].emoji;showView('chat');renderChat();$('messageInput').focus()}
-async function cloudLoad() {
-  if (!session?.access_token) return;
+async function cloudLoad(){
+  if(!currentUser) return;
 
-  try {
-    const response = await fetch("/api/chats", {
-      headers: {
-        Authorization: `Bearer ${session.access_token}`
+  try{
+    const {data,error:sessionError}=await sb.auth.getSession();
+
+    if(sessionError) throw sessionError;
+
+    const token=data.session?.access_token;
+    if(!token) return;
+
+    const response=await fetch('/api/chats',{
+      method:'GET',
+      headers:{
+        'Authorization':`Bearer ${token}`
       }
     });
 
-    if (!response.ok) {
-      throw new Error("Bulutdan ma'lumot olishda xatolik");
+    const result=await response.json();
+
+    if(!response.ok){
+      throw new Error(result.error || 'Chatlarni yuklashda xatolik');
     }
 
-    const data = await response.json();
+    const chats=Array.isArray(result.chats) ? result.chats : [];
 
-    if (!data.chats) return;
+    if(chats.length){
+      chats.forEach(chat=>{
+        if(
+          ['mika','yuna','aria'].includes(chat.character) &&
+          Array.isArray(chat.messages)
+        ){
+          chatHistory[chat.character]=chat.messages;
+        }
+      });
 
-    data.chats.forEach(chat => {
-      if (!chat.character) return;
+      localStorage.setItem(
+        'ai_girlfriend_chats_v1',
+        JSON.stringify(chatHistory)
+      );
 
-      const character = chat.character;
+      renderChat();
+    }
 
-      if (Array.isArray(chat.messages)) {
-        chatHistory[character] = chat.messages;
-      }
-    });
+  }catch(error){
+    console.error('Cloud load error:',error);
 
-    localStorage.setItem(
-      "ai_girlfriend_chats_v1",
-      JSON.stringify(chatHistory)
-    );
-
-    renderChat();
-  } catch (error) {
-    console.error("Cloud load:", error);
+    const notice=$('chatNotice');
+    if(notice){
+      notice.textContent='Bulutdan yuklashda xatolik: '+error.message;
+    }
   }
 }
   saveLocal();if($('chat').style.display==='block')renderChat();
