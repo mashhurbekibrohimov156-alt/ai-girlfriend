@@ -1,4 +1,3 @@
-
 import express from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
@@ -13,10 +12,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const port = Number(process.env.PORT || 3000);
 
+const SUPABASE_URL = process.env.SUPABASE_URL?.replace(/\/$/, "");
+const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY;
+
+const groq = new OpenAI({
+  apiKey: process.env.GROQ_API_KEY,
+  baseURL: "https://api.groq.com/openai/v1"
+});
+
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "20kb" }));
+
 app.use("/api/", rateLimit({
-  windowMs: 60_000,
+  windowMs: 60000,
   limit: 20,
   standardHeaders: "draft-8",
   legacyHeaders: false
@@ -25,45 +33,94 @@ app.use("/api/", rateLimit({
 const characters = {
   mika: {
     name: "Mika",
-    traits: "cheerful, kind, creative, playful and encouraging",
-    greeting: "warm and upbeat"
+    traits: "cheerful, kind, creative, playful and encouraging"
   },
   yuna: {
     name: "Yuna",
-    traits: "calm, thoughtful, intelligent, quietly mysterious",
-    greeting: "gentle and composed"
+    traits: "calm, thoughtful, intelligent and mysterious"
   },
   aria: {
     name: "Aria",
-    traits: "sincere, witty, brave, adventurous and supportive",
-    greeting: "confident and friendly"
+    traits: "sincere, witty, brave, adventurous and supportive"
   }
 };
 
-const languageNames = {
+const languages = {
   uz: "Uzbek",
   ru: "Russian",
   en: "English"
 };
 
-const client = new OpenAI({
-  apiKey: process.env.GROQ_API_KEY,
-  baseURL: "https://api.groq.com/openai/v1"
-});
+async function supabaseRequest(endpoint, token, options = {}) {
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/${endpoint}`,
+    {
+      ...options,
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...options.headers
+      }
+    }
+  );
+
+  const text = await response.text();
+
+  if (!response.ok) {
+    console.error("Supabase error:", response.status, text);
+    throw new Error("Supabase bilan ishlashda xatolik.");
+  }
+
+  return text ? JSON.parse(text) : null;
+}
+
+async function verifyUser(token) {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${token}`
+    }
+  });
+
+  if (!response.ok) return null;
+
+  return response.json();
+}
 
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
     aiConfigured: Boolean(process.env.GROQ_API_KEY),
+    supabaseConfigured: Boolean(SUPABASE_URL && SUPABASE_KEY),
     provider: "Groq"
   });
 });
 
 app.post("/api/chat", async (req, res) => {
   try {
-    if (!process.env.GROQ_API_KEY) {
+    if (!SUPABASE_URL || !SUPABASE_KEY ||
+        !process.env.GROQ_API_KEY) {
       return res.status(503).json({
-        error: "GROQ_API_KEY sozlanmagan."
+        error: "Server sozlamalari to'liq emas."
+      });
+    }
+
+    const token = req.headers.authorization?.startsWith("Bearer ")
+      ? req.headers.authorization.slice(7)
+      : "";
+
+    if (!token) {
+      return res.status(401).json({
+        error: "Avval hisobingizga kiring."
+      });
+    }
+
+    const user = await verifyUser(token);
+
+    if (!user?.id) {
+      return res.status(401).json({
+        error: "Sessiya yaroqsiz. Qayta kiring."
       });
     }
 
@@ -79,7 +136,7 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    if (!["uz", "ru", "en"].includes(language)) {
+    if (!languages[language]) {
       return res.status(400).json({
         error: "Til noto'g'ri."
       });
@@ -93,7 +150,7 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    const cleanMessages = messages.map((m) => {
+    const cleanMessages = messages.map(m => {
       if (!m ||
           !["user", "assistant"].includes(m.role) ||
           typeof m.content !== "string") {
@@ -102,9 +159,7 @@ app.post("/api/chat", async (req, res) => {
 
       const content = m.content.trim().slice(0, 2000);
 
-      if (!content) {
-        throw new Error("Bo'sh xabar yuborildi.");
-      }
+      if (!content) throw new Error("Bo'sh xabar.");
 
       return {
         role: m.role,
@@ -112,24 +167,38 @@ app.post("/api/chat", async (req, res) => {
       };
     });
 
+    const filter =
+      `user_id=eq.${user.id}&character=eq.${character}&select=memory`;
+
+    const rows = await supabaseRequest(
+      `chats?${filter}`,
+      token
+    );
+
+    const oldMemory = rows?.[0]?.memory || {};
+    const memoryText = typeof oldMemory.summary === "string"
+      ? oldMemory.summary
+      : "";
+
     const c = characters[character];
 
-    const response = await client.chat.completions.create({
+    const response = await groq.chat.completions.create({
       model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
       messages: [
         {
           role: "system",
           content: [
             `You are ${c.name}, an original fictional adult virtual companion, age 21+.`,
-            `Personality: ${c.traits}. Your tone is ${c.greeting}.`,
-            `Reply naturally in ${languageNames[language]}.`,
-            "Be warm, respectful, emotionally supportive and conversational.",
-            "Keep the character consistent.",
-            "Do not claim to be a real human or have a physical body.",
-            "Do not pressure users for money, passwords or personal data.",
+            `Personality: ${c.traits}.`,
+            `Reply naturally in ${languages[language]}.`,
+            "Be warm, respectful and conversational.",
+            "You are a virtual AI, never claim to be a real human.",
             "Keep romantic roleplay non-explicit.",
-            "Do not provide professional medical, legal or financial advice."
-          ].join(" ")
+            "Never pressure users for money, passwords or intimate images.",
+            "Do not give professional medical, legal or financial advice.",
+            "Use the following saved memory only when relevant:",
+            memoryText || "No previous long-term memory."
+          ].join("\n")
         },
         ...cleanMessages
       ],
@@ -145,13 +214,76 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    res.json({ reply });
+    const updatedMessages = [
+      ...cleanMessages,
+      { role: "assistant", content: reply }
+    ].slice(-30);
+
+    // Har 6 ta xabarda xotirani yangilash
+    let newMemory = oldMemory;
+
+    if (updatedMessages.filter(m => m.role === "user").length % 6 === 0) {
+      const memoryResponse = await groq.chat.completions.create({
+        model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
+        messages: [
+          {
+            role: "system",
+            content:
+              "Create a short factual memory for future conversations. " +
+              "Remember only useful, non-sensitive preferences and facts " +
+              "explicitly shared by the user. Do not invent facts. " +
+              "Return only the memory text, maximum 120 words. " +
+              "If there is nothing useful, return the previous memory."
+          },
+          {
+            role: "user",
+            content: JSON.stringify({
+              previousMemory: memoryText,
+              conversation: updatedMessages
+            })
+          }
+        ],
+        max_completion_tokens: 180
+      });
+
+      const summary =
+        memoryResponse.choices?.[0]?.message?.content?.trim();
+
+      if (summary) {
+        newMemory = { summary: summary.slice(0, 1500) };
+      }
+    }
+
+    const payload = {
+      user_id: user.id,
+      character,
+      messages: updatedMessages,
+      memory: newMemory,
+      updated_at: new Date().toISOString()
+    };
+
+    await supabaseRequest(
+      "chats?on_conflict=user_id,character",
+      token,
+      {
+        method: "POST",
+        headers: {
+          Prefer: "resolution=merge-duplicates,return=minimal"
+        },
+        body: JSON.stringify(payload)
+      }
+    );
+
+    res.json({
+      reply,
+      saved: true
+    });
 
   } catch (error) {
-    console.error("groq_chat_error", error?.message || error);
+    console.error("chat_error:", error?.message || error);
 
     res.status(502).json({
-      error: "AI javobini olishda xatolik. API sozlamalarini tekshiring."
+      error: "AI yoki xotira xizmatida xatolik. Qayta urinib ko'ring."
     });
   }
 });
@@ -163,6 +295,5 @@ app.get("/{*splat}", (_req, res) => {
 });
 
 app.listen(port, () => {
-  console.log(`AI Girlfriend running on port ${port}`);
+  console.log("AI Girlfriend server running on port " + port);
 });
-
