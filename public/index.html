@@ -126,8 +126,7 @@ async function send(){
  input.disabled=true;
 
  try{
-  const {data:{session},error:sessionError}=await supabase.auth.getSession();
-
+  const {data:{session},error:sessionError}=await sb.auth.getSession();
   if(sessionError)throw sessionError;
   if(!session)throw new Error('Avval hisobingizga kiring.');
 
