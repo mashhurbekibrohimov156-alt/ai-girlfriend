@@ -467,7 +467,13 @@ async function send() {
 
     saveLocal();
     addMsg(dataResult.reply.trim(), false);
+    
+if (dataResult.relationship) {
+  const r = dataResult.relationship;
 
+  $('chatNotice').textContent =
+    `${r.name} • ${r.points}/100 • Kayfiyat: ${r.mood}`;
+}
     if (currentUser) {
       try {
         await cloudSaveOne(active);
