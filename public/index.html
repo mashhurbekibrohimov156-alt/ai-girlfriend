@@ -50,179 +50,455 @@
 <footer class="bottom"><div class="nav"><span id="goHome"><b>⌂</b><i>Bosh sahifa</i></span><span id="goChars"><b>♡</b><i>Personajlar</i></span><span id="goProfile"><b>◉</b><i>Profil</i></span></div></footer>
 
 <script>
-const SUPABASE_URL='https://huzffriewwsliwhauglx.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY='sb_publishable_OCVZDhY8NinePNR61cIkHQ_0Un7h6Hp';
-const STORAGE_KEY='ai_girlfriend_chats_v1';
-const MAX_MESSAGES=100;
-const chars={mika:{name:'Mika',emoji:'🌸'},yuna:{name:'Yuna',emoji:'🌙'},aria:{name:'Aria',emoji:'✨'}};
-const $=id=>document.getElementById(id);
-const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
-let active='mika',currentUser=null,syncBusy=false;
-function validMessages(a){return Array.isArray(a)?a.filter(m=>m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string').map(m=>({role:m.role,content:m.content.slice(0,2000)})).slice(-MAX_MESSAGES):[]}
-function loadLocal(){try{const x=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');return{mika:validMessages(x.mika),yuna:validMessages(x.yuna),aria:validMessages(x.aria)}}catch{return{mika:[],yuna:[],aria:[]}}}
-let chatHistory=loadLocal();
-function saveLocal(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(chatHistory));return true}catch(e){console.warn(e);return false}}
-function showView(name){['home','auth','profile','chat'].forEach(id=>$(id).style.display=(id===name?'block':'none'));if(name==='home')$('home').classList.remove('hidden')}
-function addMsg(txt,me){const d=document.createElement('div');d.className='msg'+(me?' me':'');d.textContent=txt;$('messages').appendChild(d);$('messages').scrollTop=$('messages').scrollHeight}
-function renderChat(){ $('messages').innerHTML='';const list=chatHistory[active]||[];if(list.length)list.forEach(m=>addMsg(m.content,m.role==='user'));else addMsg(`Salom! Men ${chars[active].name}. Bugun kayfiyatingiz qanday?`,false)}
-function openChat(id){if(!chars[id])return;active=id;$('chatName').textContent=chars[id].name;$('chatAvatar').textContent=chars[id].emoji;showView('chat');renderChat();$('messageInput').focus()}
-async function cloudLoad(){
-  if(!currentUser) return;
+  
+const SUPABASE_URL = 'https://huzffriewwsliwhauglx.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_OCVZDhY8NinePNR61cIkHQ_0Un7h6Hp';
 
-  try{
-    const {data,error:sessionError}=await sb.auth.getSession();
+const STORAGE_KEY = 'ai_girlfriend_chats_v1';
+const MAX_MESSAGES = 100;
 
-    if(sessionError) throw sessionError;
+const chars = {
+  mika: { name: 'Mika', emoji: '🌸' },
+  yuna: { name: 'Yuna', emoji: '🌙' },
+  aria: { name: 'Aria', emoji: '✨' }
+};
 
-    const token=data.session?.access_token;
-    if(!token) return;
+const $ = id => document.getElementById(id);
 
-    const response=await fetch('/api/chats',{
-      method:'GET',
-      headers:{
-        'Authorization':`Bearer ${token}`
+const sb = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY
+);
+
+let active = 'mika';
+let currentUser = null;
+let syncBusy = false;
+
+function validMessages(a) {
+  return Array.isArray(a)
+    ? a.filter(m =>
+        m &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string'
+      ).map(m => ({
+        role: m.role,
+        content: m.content.slice(0, 2000)
+      })).slice(-MAX_MESSAGES)
+    : [];
+}
+
+function loadLocal() {
+  try {
+    const x = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+
+    return {
+      mika: validMessages(x.mika),
+      yuna: validMessages(x.yuna),
+      aria: validMessages(x.aria)
+    };
+  } catch {
+    return { mika: [], yuna: [], aria: [] };
+  }
+}
+
+let chatHistory = loadLocal();
+
+function saveLocal() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(chatHistory));
+    return true;
+  } catch (e) {
+    console.warn('Local save error:', e);
+    return false;
+  }
+}
+
+function showView(name) {
+  const views = ['home', 'auth', 'profile', 'chat'];
+
+  views.forEach(id => {
+    const element = $(id);
+    if (!element) return;
+
+    element.style.display = id === name ? 'block' : 'none';
+  });
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function addMsg(txt, me) {
+  const d = document.createElement('div');
+  d.className = 'msg' + (me ? ' me' : '');
+  d.textContent = txt;
+
+  $('messages').appendChild(d);
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+
+function renderChat() {
+  $('messages').innerHTML = '';
+
+  const list = chatHistory[active] || [];
+
+  if (list.length) {
+    list.forEach(m => addMsg(m.content, m.role === 'user'));
+  } else {
+    addMsg(
+      `Salom! Men ${chars[active].name}. Bugun kayfiyatingiz qanday?`,
+      false
+    );
+  }
+}
+
+function openChat(id) {
+  if (!chars[id]) return;
+
+  active = id;
+
+  $('chatName').textContent = chars[id].name;
+  $('chatAvatar').textContent = chars[id].emoji;
+
+  showView('chat');
+  renderChat();
+  $('messageInput').focus();
+}
+
+// BULUTDAN SUHBATLARNI YUKLASH
+async function cloudLoad() {
+  if (!currentUser || syncBusy) return;
+
+  syncBusy = true;
+
+  try {
+    const { data, error } = await sb.auth.getSession();
+
+    if (error) throw error;
+
+    const token = data.session?.access_token;
+
+    if (!token) {
+      throw new Error('Sessiya topilmadi.');
+    }
+
+    const response = await fetch('/api/chats', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`
       }
     });
 
-    const result=await response.json();
+    const result = await response.json();
 
-    if(!response.ok){
-      throw new Error(result.error || 'Chatlarni yuklashda xatolik');
+    if (!response.ok) {
+      throw new Error(
+        result.error || 'Chatlarni yuklashda xatolik.'
+      );
     }
 
-    const chats=Array.isArray(result.chats) ? result.chats : [];
+    const chats = Array.isArray(result.chats)
+      ? result.chats
+      : [];
 
-    if(chats.length){
-      chats.forEach(chat=>{
-        if(
-          ['mika','yuna','aria'].includes(chat.character) &&
-          Array.isArray(chat.messages)
-        ){
-          chatHistory[chat.character]=chat.messages;
-        }
-      });
+    chats.forEach(chat => {
+      if (
+        chars[chat.character] &&
+        Array.isArray(chat.messages)
+      ) {
+        chatHistory[chat.character] =
+          validMessages(chat.messages);
+      }
+    });
 
-      localStorage.setItem(
-        'ai_girlfriend_chats_v1',
-        JSON.stringify(chatHistory)
-      );
+    saveLocal();
 
+    if ($('chat').style.display === 'block') {
       renderChat();
     }
 
-  }catch(error){
-    console.error('Cloud load error:',error);
+    $('profileStatus').textContent =
+      'Suhbatlar muvaffaqiyatli sinxronlandi.';
 
-    const notice=$('chatNotice');
-    if(notice){
-      notice.textContent='Bulutdan yuklashda xatolik: '+error.message;
+  } catch (error) {
+    console.error('Cloud load error:', error);
+
+    $('profileStatus').textContent =
+      'Sinxronlash xatosi: ' + error.message;
+
+  } finally {
+    syncBusy = false;
+  }
+}
+
+// BULUTGA BITTA SUHBATNI SAQLASH
+async function cloudSaveOne(id) {
+  if (!currentUser || !chars[id]) return;
+
+  const payload = {
+    user_id: currentUser.id,
+    character: id,
+    messages: chatHistory[id] || [],
+    updated_at: new Date().toISOString()
+  };
+
+  const { error } = await sb
+    .from('chats')
+    .upsert(payload, {
+      onConflict: 'user_id,character'
+    });
+
+  if (error) throw error;
+}
+
+// BARCHA SUHBATLARNI SAQLASH
+async function cloudSaveAll() {
+  if (!currentUser) return;
+
+  for (const id of Object.keys(chars)) {
+    await cloudSaveOne(id);
+  }
+}
+
+// AUTH
+async function authAction(kind) {
+  const email = $('email').value.trim();
+  const password = $('password').value;
+
+  if (!email || !email.includes('@')) {
+    $('authStatus').textContent =
+      'Email manzilini to‘g‘ri kiriting.';
+    return;
+  }
+
+  if (kind !== 'reset' && password.length < 6) {
+    $('authStatus').textContent =
+      'Parol kamida 6 belgidan iborat bo‘lsin.';
+    return;
+  }
+
+  $('authStatus').textContent = 'Bajarilmoqda...';
+
+  try {
+    let result;
+
+    if (kind === 'signup') {
+      result = await sb.auth.signUp({ email, password });
+    } else if (kind === 'signin') {
+      result = await sb.auth.signInWithPassword({
+        email,
+        password
+      });
+    } else {
+      result = await sb.auth.resetPasswordForEmail(email, {
+        redirectTo: location.origin
+      });
+    }
+
+    if (result.error) throw result.error;
+
+    if (kind === 'signup') {
+      $('authStatus').textContent =
+        'Ro‘yxatdan o‘tish so‘rovi yuborildi. Emailingizni tekshiring.';
+    } else if (kind === 'reset') {
+      $('authStatus').textContent =
+        'Parolni tiklash havolasi emailingizga yuborildi.';
+    } else {
+      $('authStatus').textContent =
+        'Kirish muvaffaqiyatli.';
+    }
+
+  } catch (e) {
+    $('authStatus').textContent = 'Xatolik: ' + e.message;
+  }
+}
+
+// XABAR YUBORISH
+async function send() {
+  const input = $('messageInput');
+  const v = input.value.trim();
+
+  if (!v || $('send').disabled) return;
+
+  chatHistory[active].push({
+    role: 'user',
+    content: v
+  });
+
+  chatHistory[active] =
+    chatHistory[active].slice(-MAX_MESSAGES);
+
+  saveLocal();
+  addMsg(v, true);
+  input.value = '';
+
+  const wait = document.createElement('div');
+  wait.className = 'msg';
+  wait.textContent = '…';
+  wait.id = 'typing';
+
+  $('messages').appendChild(wait);
+  $('messages').scrollTop = $('messages').scrollHeight;
+
+  $('send').disabled = true;
+  input.disabled = true;
+
+  try {
+    const { data, error: sessionError } =
+      await sb.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    const session = data.session;
+
+    if (!session) {
+      throw new Error('Avval hisobingizga kiring.');
+    }
+
+    const response = await fetch('/api/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`
+      },
+      body: JSON.stringify({
+        character: active,
+        language: $('lang').value,
+        messages: chatHistory[active].slice(-12)
+      })
+    });
+
+    const dataResult = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        dataResult.error || `Server error ${response.status}`
+      );
+    }
+
+    if (
+      typeof dataResult.reply !== 'string' ||
+      !dataResult.reply.trim()
+    ) {
+      throw new Error('AI javobi bo‘sh qaytdi.');
+    }
+
+    $('typing')?.remove();
+
+    chatHistory[active].push({
+      role: 'assistant',
+      content: dataResult.reply.trim()
+    });
+
+    chatHistory[active] =
+      chatHistory[active].slice(-MAX_MESSAGES);
+
+    saveLocal();
+    addMsg(dataResult.reply.trim(), false);
+
+    if (currentUser) {
+      try {
+        await cloudSaveOne(active);
+      } catch (e) {
+        $('chatNotice').textContent =
+          'Bulutga saqlashda xato: ' + e.message;
+      }
+    }
+
+  } catch (e) {
+    $('typing')?.remove();
+    addMsg('AI bilan bog‘lanib bo‘lmadi: ' + e.message, false);
+
+  } finally {
+    $('send').disabled = false;
+    input.disabled = false;
+    input.focus();
+  }
+}
+
+// SUHBATNI TOZALASH
+async function clearChat() {
+  if (!confirm('Ushbu personaj bilan suhbat tarixini o‘chirasizmi?')) {
+    return;
+  }
+
+  chatHistory[active] = [];
+
+  saveLocal();
+  renderChat();
+
+  if (currentUser) {
+    try {
+      await cloudSaveOne(active);
+      $('chatNotice').textContent =
+        'Suhbat tarixi yangilandi.';
+    } catch (e) {
+      $('chatNotice').textContent =
+        'Bulutdagi tarixni yangilashda xato: ' + e.message;
     }
   }
 }
-  saveLocal();if($('chat').style.display==='block')renderChat();
-  $('profileStatus').textContent='Suhbatlar sinxronlandi.';
- }catch(e){console.error(e);$('profileStatus').textContent='Sinxronlash xatosi: '+e.message}
- finally{syncBusy=false}
-}
-async function cloudSaveOne(id){
- if(!currentUser)return;
- const payload={user_id:currentUser.id,character:id,messages:chatHistory[id]||[],updated_at:new Date().toISOString()};
- const {error}=await sb.from('chats').upsert(payload,{onConflict:'user_id,character'});
- if(error)throw error;
-}
-async function cloudSaveAll(){if(!currentUser)return;for(const id of Object.keys(chars))await cloudSaveOne(id)}
-async function authAction(kind){
- const email=$('email').value.trim(),password=$('password').value;
- if(!email||!email.includes('@')){$('authStatus').textContent='Email manzilini to‘g‘ri kiriting.';return}
- if(kind!=='reset'&&password.length<6){$('authStatus').textContent='Parol kamida 6 belgidan iborat bo‘lsin.';return}
- $('authStatus').textContent='Bajarilmoqda...';
- try{
-  let result;
-  if(kind==='signup')result=await sb.auth.signUp({email,password});
-  else if(kind==='signin')result=await sb.auth.signInWithPassword({email,password});
-  else result=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin});
-  if(result.error)throw result.error;
-  if(kind==='signup')$('authStatus').textContent='Ro‘yxatdan o‘tish so‘rovi yuborildi. Emailingizni tekshiring va tasdiqlash havolasini bosing.';
-  else if(kind==='reset')$('authStatus').textContent='Parolni tiklash havolasi emailingizga yuborildi.';
-  else $('authStatus').textContent='Kirish muvaffaqiyatli.';
- }catch(e){$('authStatus').textContent='Xatolik: '+e.message}
-}
 
-async function send(){
- const input=$('messageInput'),v=input.value.trim();
- if(!v||$('send').disabled)return;
+// FOYDALANUVCHI SESSIYASI
+async function updateSession(session) {
+  currentUser = session?.user || null;
 
- chatHistory[active].push({role:'user',content:v});
- chatHistory[active]=chatHistory[active].slice(-MAX_MESSAGES);
- saveLocal();
- addMsg(v,true);
- input.value='';
+  if (currentUser) {
+    $('userEmail').textContent =
+      currentUser.email || 'Email mavjud emas';
 
- const wait=document.createElement('div');
- wait.className='msg';
- wait.textContent='…';
- wait.id='typing';
- $('messages').appendChild(wait);
- $('messages').scrollTop=$('messages').scrollHeight;
- $('send').disabled=true;
- input.disabled=true;
+    $('homeStatus').textContent =
+      'Akkauntga kirilgan. Suhbatlar bulut bilan sinxronlanadi.';
 
- try{
-  const {data:{session},error:sessionError}=await sb.auth.getSession();
-  if(sessionError)throw sessionError;
-  if(!session)throw new Error('Avval hisobingizga kiring.');
+    await cloudLoad();
 
-  const response=await fetch('/api/chat',{
-   method:'POST',
-   headers:{
-    'Content-Type':'application/json',
-    'Authorization':`Bearer ${session.access_token}`
-   },
-   body:JSON.stringify({
-    character:active,
-    language:$('lang').value,
-    messages:chatHistory[active].slice(-12)
-   })
-  });
+  } else {
+    $('homeStatus').textContent =
+      'Mehmon rejimi: suhbatlar faqat ushbu qurilmada saqlanadi.';
 
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.error||`Server error ${response.status}`);
-  if(typeof data.reply!=='string'||!data.reply.trim())throw new Error('AI javobi bo‘sh qaytdi.');
-
-  $('typing')?.remove();
-  chatHistory[active].push({role:'assistant',content:data.reply.trim()});
-  chatHistory[active]=chatHistory[active].slice(-MAX_MESSAGES);
-  saveLocal();
-  addMsg(data.reply.trim(),false);
-
-  if(currentUser){
-  try{
-    await cloudSaveOne(active);
-  }catch(e){
-    $('chatNotice').textContent='Bulutga saqlashda xato: '+e.message+' (qurilmada saqlandi)';
+    $('profileStatus').textContent =
+      'Akkauntga kirmagansiz.';
   }
-  }
- }catch(e){
-  $('typing')?.remove();
-  addMsg('AI bilan bog‘lanib bo‘lmadi: '+e.message,false);
- }finally{
-  $('send').disabled=false;
-  input.disabled=false;
-  input.focus();
- }
 }
 
-async function clearChat(){if(!confirm('Ushbu personaj bilan suhbat tarixini o‘chirasizmi?'))return;chatHistory[active]=[];saveLocal();renderChat();if(currentUser){try{await cloudSaveOne(active)}catch(e){$('chatNotice').textContent='Bulutdagi tarixni yangilashda xato: '+e.message}}}
-async function updateSession(session){
- currentUser=session?.user||null;
- if(currentUser){$('userEmail').textContent=currentUser.email||'';$('homeStatus').textContent='Akkauntga kirilgan. Suhbatlar bulut bilan sinxronlanadi.';await cloudLoad()}
- else{$('homeStatus').textContent='Mehmon rejimi: suhbatlar faqat ushbu qurilmada saqlanadi.';$('profileStatus').textContent='Akkauntga kirmagansiz.'}
-}
-$('signIn').onclick=()=>authAction('signin');$('signUp').onclick=()=>authAction('signup');$('resetPassword').onclick=()=>authAction('reset');
-$('signOut').onclick=async()=>{const {error}=await sb.auth.signOut();if(error)$('profileStatus').textContent=error.message;else{currentUser=null;showView('home');$('homeStatus').textContent='Akkauntdan chiqildi. Mahalliy suhbatlar qurilmada qoladi.'}};
-$('syncNow').onclick=async()=>{await cloudLoad()};
-$('back').onclick=()=>showView('home');$('clearChat').onclick=clearChat;$('send').onclick=send;$('messageInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
-document.querySelectorAll('.char').forEach(el=>el.addEventListener('click',()=>openChat(el.dataset.id)));
+// TUGMALAR
+$('signIn').onclick = () => authAction('signin');
+$('signUp').onclick = () => authAction('signup');
+$('resetPassword').onclick = () => authAction('reset');
+
+$('signOut').onclick = async () => {
+  const { error } = await sb.auth.signOut();
+
+  if (error) {
+    $('profileStatus').textContent = error.message;
+  } else {
+    currentUser = null;
+    showView('home');
+
+    $('homeStatus').textContent =
+      'Akkauntdan chiqildi. Mahalliy suhbatlar qurilmada qoladi.';
+  }
+};
+
+$('syncNow').onclick = async () => {
+  $('profileStatus').textContent = 'Sinxronlanmoqda...';
+  await cloudLoad();
+};
+
+$('back').onclick = () => showView('home');
+$('clearChat').onclick = clearChat;
+$('send').onclick = send;
+
+$('messageInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    send();
+  }
+});
+
+document.querySelectorAll('.char').forEach(el => {
+  el.addEventListener('click', () => openChat(el.dataset.id));
+});
+
+// PASTKI MENYU
 $('goHome').addEventListener('click', () => {
   showView('home');
 });
@@ -231,16 +507,52 @@ $('goChars').addEventListener('click', () => {
   showView('home');
 });
 
-$('goProfile').addEventListener('click', () => {
+$('goProfile').addEventListener('click', async () => {
   if (currentUser) {
+    $('userEmail').textContent =
+      currentUser.email || 'Email mavjud emas';
+
     showView('profile');
+
+    $('profileStatus').textContent =
+      'Profil yuklanmoqda...';
+
+    await cloudLoad();
+
   } else {
     showView('auth');
+
+    $('authStatus').textContent =
+      'Profilni ko‘rish uchun akkauntga kiring.';
   }
 });
-$('lang').onchange=()=>{document.documentElement.lang=$('lang').value};
-sb.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>updateSession(session),0)});
-(async()=>{const {data,error}=await sb.auth.getSession();if(error)console.error(error);await updateSession(data?.session||null)})();
+
+// TIL
+$('lang').onchange = () => {
+  document.documentElement.lang = $('lang').value;
+};
+
+// AUTH HOLATI O‘ZGARISHI
+sb.auth.onAuthStateChange((_event, session) => {
+  setTimeout(() => {
+    updateSession(session);
+  }, 0);
+});
+
+// BOSHLANG‘ICH YUKLASH
+(async () => {
+  try {
+    const { data, error } = await sb.auth.getSession();
+
+    if (error) throw error;
+
+    await updateSession(data?.session || null);
+
+  } catch (error) {
+    console.error('Initial session error:', error);
+  }
+})();
+
 </script>
 </body>
 </html>
