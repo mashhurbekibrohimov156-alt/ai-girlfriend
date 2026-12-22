@@ -600,7 +600,7 @@ $('goChars').addEventListener('click', () => {
   showView('home');
 });
 
-$('goProfile').addEventListener('click', async () => {
+$('goProfile').onclick = function () {
   if (currentUser) {
     $('userEmail').textContent =
       currentUser.email || 'Email mavjud emas';
@@ -608,17 +608,14 @@ $('goProfile').addEventListener('click', async () => {
     showView('profile');
 
     $('profileStatus').textContent =
-      'Profil yuklanmoqda...';
-
-    await cloudLoad();
-
+      'Profil ochildi.';
   } else {
     showView('auth');
 
     $('authStatus').textContent =
-      'Profilni ko‘rish uchun akkauntga kiring.';
+      'Profilni ochish uchun akkauntga kiring.';
   }
-});
+};
 
 // TIL
 $('lang').onchange = () => {
