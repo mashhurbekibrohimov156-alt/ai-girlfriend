@@ -1020,5 +1020,19 @@ sb.auth.onAuthStateChange((_event, session) => {
 
 
 </script>
+  <script>
+document.addEventListener('DOMContentLoaded', function () {
+  const btn = document.getElementById('goProfile');
+
+  if (!btn) {
+    alert('XATO: goProfile tugmasi topilmadi!');
+    return;
+  }
+
+  btn.addEventListener('click', function () {
+    alert('Profil tugmasi ishlayapti!');
+  });
+});
+  </script>
 </body>
 </html>
