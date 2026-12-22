@@ -974,7 +974,10 @@ $('goChars').addEventListener('click', () => {
   showView('home');
 });
 
-$('goProfile').addEventListener('click', () => {
+$('goProfile').onclick = function () {
+  console.log('Profil bosildi');
+  console.log('currentUser:', currentUser);
+
   if (currentUser) {
     $('userEmail').textContent =
       currentUser.email || 'Email mavjud emas';
@@ -982,15 +985,14 @@ $('goProfile').addEventListener('click', () => {
     showView('profile');
 
     $('profileStatus').textContent =
-      'Profil ochildi.';
-
+      'Profil muvaffaqiyatli ochildi.';
   } else {
     showView('auth');
 
     $('authStatus').textContent =
       'Profilni ochish uchun akkauntga kiring.';
   }
-});
+};
 
 // TIL
 $('lang').onchange = () => {
